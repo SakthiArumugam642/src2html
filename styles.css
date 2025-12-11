@@ -1,0 +1,75 @@
+/* VS Code Dark+ Theme Colors */
+
+.reserved_key1 {
+    /* Data types: int, float, char, etc. */
+    color: #4EC9B0;  /* Cyan/Teal for types */
+}
+
+.reserved_key2 {
+    /* Control flow: if, for, while, return, etc. */
+    color: #C586C0;  /* Purple/Pink for keywords */
+}
+
+.comment {
+    /* Comments */
+    color: #6A9955;  /* Green for comments */
+    font-style: italic;
+}
+
+.preprocess_dir {
+    /* Just the # symbol */
+    color: #C586C0;  /* Purple for # */
+}
+
+.preprocess_keyword {
+    /* Preprocessor keywords: include, define, etc. */
+    color: #C586C0;  /* Purple for preprocessor keywords */
+}
+
+.header_file {
+    /* Header file names */
+    color: #CE9178;  /* Orange/Brown for header files */
+}
+
+.string {
+    /* String literals */
+    color: #CE9178;  /* Orange/Brown for strings */
+}
+
+.numeric_constant {
+    /* Numbers */
+    color: #B5CEA8;  /* Light green for numbers */
+}
+
+.ascii_char {
+    /* Character literals */
+    color: #CE9178;  /* Orange/Brown like strings */
+}
+
+.operator {
+    /* Operators and symbols */
+    color: #D4D4D4;  /* Light gray - same as regular text */
+}
+
+.identifier {
+    /* Variables and regular identifiers */
+    color: #9CDCFE;  /* Light blue for variables */
+}
+
+.function_name {
+    /* Function names */
+    color: #DCDCAA;  /* Yellow/Gold for function names */
+}
+
+/* Body colour */
+body {
+    background-color: #1e1e1e;  
+    margin: 20px;
+}
+
+pre {
+    color: #D4D4D4;  // Default text color
+    font-family: 'Consolas', 'Courier New', monospace;
+    font-size: 14px;
+    line-height: 1.5;
+}

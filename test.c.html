@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<title>code2html</title>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body style="background-color:#1e1e1e;">
+<pre style="color:#d4d4d4;">
+<span class="comment">// single line comment keywords
+</span><span class="comment">/*
+multi line comment keywords
+*/</span>
+
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">define</span> <span class="preprocess_keyword">MAX</span> <span class="numeric_constant">0</span>
+
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">include</span> <span class="header_file">&lt;stdio.h&gt;</span>
+
+<span class="reserved_key1">int</span> <span class="identifier">j</span><span class="operator">;</span>
+
+<span class="reserved_key1">void</span> <span class="identifier">fn</span><span class="operator">(</span><span class="reserved_key1">int</span> <span class="identifier">n</span><span class="operator">)</span> <span class="operator">{</span>
+    <span class="identifier">j</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+    <span class="reserved_key2">for</span><span class="operator">(</span><span class="reserved_key1">int</span> <span class="identifier">i</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span> <span class="identifier">i</span> <span class="operator"><</span> <span class="numeric_constant">5</span><span class="operator">;</span> <span class="identifier">i</span><span class="operator">++</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="identifier">j</span> <span class="operator">+=</span> <span class="identifier">i</span><span class="operator">;</span>
+    <span class="operator">}</span>
+<span class="operator">}</span>
+
+<span class="reserved_key1">int</span> <span class="identifier">main</span><span class="operator">(</span><span class="operator">)</span><span class="operator">{</span>
+    <span class="reserved_key1">int</span> <span class="identifier">i</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+    <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Hello, World!\n"</span><span class="operator">)</span><span class="operator">;</span>
+        <span class="reserved_key2">for</span><span class="operator">(</span><span class="identifier">i</span><span class="operator">=</span><span class="numeric_constant">0</span><span class="operator">;</span><span class="identifier">i</span><span class="operator"><</span><span class="numeric_constant">10</span><span class="operator">;</span><span class="identifier">i</span><span class="operator">++</span><span class="operator">)</span><span class="operator">{</span>
+            <span class="identifier">j</span> <span class="operator">+=</span> <span class="identifier">i</span><span class="operator">;</span>
+        <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+<span class="operator">}</span></pre>
+</body>
+</html>

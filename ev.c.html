@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<title>code2html</title>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body style="background-color:#1e1e1e;">
+<pre style="color:#d4d4d4;">
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">include</span> <span class="header_file">&lt;stdio.h&gt;</span>
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">include</span> <span class="header_file">&lt;string.h&gt;</span>
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">include</span> <span class="header_file">&lt;stdlib.h&gt;</span>
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">include</span> <span class="string">"ev.h"</span>
+
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">define</span> <span class="preprocess_keyword">SIZE_OF</span> <span class="operator">(</span><span class="preprocess_keyword">sizeof</span><span class="operator">(</span><span class="preprocess_keyword">symbols</span><span class="operator">)</span><span class="operator">)</span>
+<span class="preprocess_dir">#</span><span class="preprocess_keyword">define</span> <span class="preprocess_keyword">SIZE_OP</span> <span class="operator">(</span><span class="preprocess_keyword">sizeof</span><span class="operator">(</span><span class="preprocess_keyword">operators</span><span class="operator">)</span><span class="operator">)</span>
+
+<span class="reserved_key1">typedef</span> <span class="reserved_key1">enum</span><span class="operator">{</span>
+    <span class="identifier">STATE_IDLE</span><span class="operator">,</span>
+	<span class="identifier">STATE_PREPROCESSOR_DIRECTIVE</span><span class="operator">,</span>
+	<span class="identifier">STATE_PREPROCESSOR_KEYWORD</span><span class="operator">,</span>
+	<span class="identifier">STATE_HEADER_FILE</span><span class="operator">,</span>
+	<span class="identifier">STATE_RESERVE_KEYWORD</span><span class="operator">,</span>
+	<span class="identifier">STATE_NUMERIC_CONSTANT</span><span class="operator">,</span>
+	<span class="identifier">STATE_STRING</span><span class="operator">,</span>
+	<span class="identifier">STATE_SINGLE_LINE_COMMENT</span><span class="operator">,</span>
+	<span class="identifier">STATE_MULTI_LINE_COMMENT</span><span class="operator">,</span>
+	<span class="identifier">STATE_ASCII_CHAR</span><span class="operator">,</span>
+	<span class="identifier">STATE_IDENTIFIER</span>
+<span class="operator">}</span><span class="identifier">state_e</span><span class="operator">;</span>
+
+<span class="reserved_key1">static</span> <span class="identifier">state_e</span> <span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_IDLE</span><span class="operator">;</span>
+<span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>  <span class="comment">// Flag to track if we're in a preprocessor line
+</span>
+<span class="reserved_key1">static</span> <span class="identifier">event</span> <span class="identifier">ev_val</span><span class="operator">;</span>
+<span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">event_index</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">char</span> <span class="operator">*</span> <span class="identifier">key_data</span><span class="operator">[</span><span class="operator">]</span> <span class="operator">=</span> <span class="operator">{</span>
+    <span class="string">"int"</span><span class="operator">,</span><span class="string">"float"</span><span class="operator">,</span><span class="string">"double"</span><span class="operator">,</span><span class="string">"char"</span><span class="operator">,</span><span class="string">"long"</span><span class="operator">,</span><span class="string">"short"</span><span class="operator">,</span><span class="string">"void"</span><span class="operator">,</span><span class="string">"unsigned"</span><span class="operator">,</span><span class="string">"signed"</span><span class="operator">,</span><span class="string">"const"</span><span class="operator">,</span>
+    <span class="string">"static"</span><span class="operator">,</span><span class="string">"struct"</span><span class="operator">,</span><span class="string">"union"</span><span class="operator">,</span><span class="string">"enum"</span><span class="operator">,</span><span class="string">"typedef"</span><span class="operator">,</span><span class="string">"extern"</span><span class="operator">,</span><span class="string">"register"</span><span class="operator">,</span><span class="string">"volatile"</span><span class="operator">,</span><span class="string">"auto"</span><span class="operator">,</span><span class="string">""</span>
+<span class="operator">}</span><span class="operator">;</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">char</span> <span class="operator">*</span> <span class="identifier">key_func</span><span class="operator">[</span><span class="operator">]</span> <span class="operator">=</span> <span class="operator">{</span>
+    <span class="string">"if"</span><span class="operator">,</span><span class="string">"else"</span><span class="operator">,</span><span class="string">"switch"</span><span class="operator">,</span><span class="string">"case"</span><span class="operator">,</span><span class="string">"for"</span><span class="operator">,</span><span class="string">"while"</span><span class="operator">,</span><span class="string">"do"</span><span class="operator">,</span><span class="string">"return"</span><span class="operator">,</span><span class="string">"break"</span><span class="operator">,</span><span class="string">"continue"</span><span class="operator">,</span>
+    <span class="string">"goto"</span><span class="operator">,</span><span class="string">"sizeof"</span><span class="operator">,</span><span class="string">"default"</span><span class="operator">,</span><span class="string">""</span>
+<span class="operator">}</span><span class="operator">;</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">char</span> <span class="operator">*</span> <span class="identifier">preprocessor_keywords</span><span class="operator">[</span><span class="operator">]</span> <span class="operator">=</span> <span class="operator">{</span>
+    <span class="string">"include"</span><span class="operator">,</span> <span class="string">"define"</span><span class="operator">,</span> <span class="string">"ifdef"</span><span class="operator">,</span> <span class="string">"ifndef"</span><span class="operator">,</span> <span class="string">"endif"</span><span class="operator">,</span> <span class="string">"else"</span><span class="operator">,</span> <span class="string">"elif"</span><span class="operator">,</span> <span class="string">"undef"</span><span class="operator">,</span> 
+    <span class="string">"pragma"</span><span class="operator">,</span> <span class="string">"error"</span><span class="operator">,</span> <span class="string">"warning"</span><span class="operator">,</span> <span class="string">""</span>
+<span class="operator">}</span><span class="operator">;</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">char</span> <span class="identifier">operators</span><span class="operator">[</span><span class="operator">]</span> <span class="operator">=</span> <span class="operator">{</span><span class="ascii_char">'+'</span><span class="operator">,</span> <span class="ascii_char">'*'</span><span class="operator">,</span> <span class="ascii_char">'-'</span><span class="operator">,</span> <span class="ascii_char">'%'</span><span class="operator">,</span> <span class="ascii_char">'='</span><span class="operator">,</span> <span class="ascii_char">'<'</span><span class="operator">,</span> <span class="ascii_char">'>'</span><span class="operator">,</span> <span class="ascii_char">'~'</span><span class="operator">,</span> <span class="ascii_char">'&'</span><span class="operator">,</span> <span class="ascii_char">','</span><span class="operator">,</span> <span class="ascii_char">'!'</span><span class="operator">,</span> <span class="ascii_char">'^'</span><span class="operator">,</span> <span class="ascii_char">'|'</span><span class="operator">}</span><span class="operator">;</span>
+<span class="reserved_key1">static</span> <span class="reserved_key1">char</span> <span class="identifier">symbols</span><span class="operator">[</span><span class="operator">]</span> <span class="operator">=</span> <span class="operator">{</span><span class="ascii_char">'('</span><span class="operator">,</span> <span class="ascii_char">')'</span><span class="operator">,</span> <span class="ascii_char">'{'</span><span class="operator">,</span> <span class="ascii_char">'}'</span><span class="operator">,</span> <span class="ascii_char">'['</span><span class="operator">,</span> <span class="ascii_char">']'</span><span class="operator">,</span> <span class="ascii_char">';'</span><span class="operator">,</span> <span class="ascii_char">':'</span><span class="operator">}</span><span class="operator">;</span>
+
+<span class="comment">// Check if character can be part of a multi-char operator
+</span><span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">can_be_operator_continuation</span><span class="operator">(</span><span class="reserved_key1">char</span> <span class="identifier">prev</span><span class="operator">,</span> <span class="reserved_key1">char</span> <span class="identifier">curr</span><span class="operator">)</span> <span class="operator">{</span>
+    <span class="comment">// += -= *= /= %= &= |= ^= == != <= >= && || ++ -- << >>
+</span>    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'+'</span> <span class="operator">&&</span> <span class="operator">(</span><span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'+'</span><span class="operator">)</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'-'</span> <span class="operator">&&</span> <span class="operator">(</span><span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'-'</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'>'</span><span class="operator">)</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'*'</span> <span class="operator">&&</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'/'</span> <span class="operator">&&</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'%'</span> <span class="operator">&&</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">&&</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'!'</span> <span class="operator">&&</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'<'</span> <span class="operator">&&</span> <span class="operator">(</span><span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'<'</span><span class="operator">)</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'>'</span> <span class="operator">&&</span> <span class="operator">(</span><span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'>'</span><span class="operator">)</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'&'</span> <span class="operator">&&</span> <span class="operator">(</span><span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'&'</span><span class="operator">)</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'|'</span> <span class="operator">&&</span> <span class="operator">(</span><span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span> <span class="operator">||</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'|'</span><span class="operator">)</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prev</span> <span class="operator">==</span> <span class="ascii_char">'^'</span> <span class="operator">&&</span> <span class="identifier">curr</span> <span class="operator">==</span> <span class="ascii_char">'='</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+    <span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_idle</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_single_line_comment</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_multi_line_comment</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_numeric_constant</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_string</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_header_file</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_ascii_char</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_reserve_keyword</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_preprocessor_directive</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_preprocessor_keyword</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_identifier</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_single_line_comment</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_multi_line_comment</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_numeric_constant</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_string</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_header_file</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_ascii_char</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_reserve_keyword</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_preprocessor_directive</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_preprocessor_keyword</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_identifier</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">is_operator</span><span class="operator">(</span><span class="reserved_key1">char</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+    <span class="reserved_key2">for</span><span class="operator">(</span><span class="reserved_key1">int</span> <span class="identifier">i</span><span class="operator">=</span><span class="numeric_constant">0</span><span class="operator">;</span><span class="identifier">i</span><span class="operator"><</span><span class="identifier">SIZE_OP</span><span class="operator">;</span><span class="identifier">i</span><span class="operator">++</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="identifier">operators</span><span class="operator">[</span><span class="identifier">i</span><span class="operator">]</span><span class="operator">)</span><span class="operator">{</span>
+            <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+        <span class="operator">}</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">is_symbol</span><span class="operator">(</span><span class="reserved_key1">char</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+    <span class="reserved_key2">for</span><span class="operator">(</span><span class="reserved_key1">int</span> <span class="identifier">i</span><span class="operator">=</span><span class="numeric_constant">0</span><span class="operator">;</span><span class="identifier">i</span><span class="operator"><</span><span class="identifier">SIZE_OF</span><span class="operator">;</span><span class="identifier">i</span><span class="operator">++</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="identifier">symbols</span><span class="operator">[</span><span class="identifier">i</span><span class="operator">]</span><span class="operator">)</span><span class="operator">{</span>
+            <span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+        <span class="operator">}</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">is_preprocessor_keyword</span><span class="operator">(</span><span class="reserved_key1">char</span> <span class="operator">*</span><span class="identifier">word</span><span class="operator">)</span>
+<span class="operator">{</span>
+	<span class="reserved_key1">int</span> <span class="identifier">idx</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+	<span class="reserved_key2">while</span><span class="operator">(</span><span class="operator">*</span><span class="identifier">preprocessor_keywords</span><span class="operator">[</span><span class="identifier">idx</span><span class="operator">]</span><span class="operator">)</span>
+	<span class="operator">{</span>
+		<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">strcmp</span><span class="operator">(</span><span class="identifier">preprocessor_keywords</span><span class="operator">[</span><span class="identifier">idx</span><span class="operator">++</span><span class="operator">]</span><span class="operator">,</span> <span class="identifier">word</span><span class="operator">)</span> <span class="operator">==</span> <span class="numeric_constant">0</span><span class="operator">)</span>
+			<span class="reserved_key2">return</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+	<span class="operator">}</span>
+	<span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">is_reserved_keyword</span><span class="operator">(</span><span class="reserved_key1">char</span> <span class="operator">*</span><span class="identifier">word</span><span class="operator">)</span>
+<span class="operator">{</span>
+	<span class="reserved_key1">int</span> <span class="identifier">idx</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+
+	<span class="comment">/* search for data type reserved keyword */</span>
+	<span class="reserved_key2">while</span><span class="operator">(</span><span class="operator">*</span><span class="identifier">key_data</span><span class="operator">[</span><span class="identifier">idx</span><span class="operator">]</span><span class="operator">)</span>
+	<span class="operator">{</span>
+		<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">strcmp</span><span class="operator">(</span><span class="identifier">key_data</span><span class="operator">[</span><span class="identifier">idx</span><span class="operator">++</span><span class="operator">]</span><span class="operator">,</span> <span class="identifier">word</span><span class="operator">)</span> <span class="operator">==</span> <span class="numeric_constant">0</span><span class="operator">)</span>
+			<span class="reserved_key2">return</span> <span class="identifier">RES_KEY_DATA</span><span class="operator">;</span>
+	<span class="operator">}</span>
+
+	<span class="identifier">idx</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span> <span class="comment">// reset index
+</span>	<span class="comment">/* search for non data type reserved key word */</span>
+	<span class="reserved_key2">while</span><span class="operator">(</span><span class="operator">*</span><span class="identifier">key_func</span><span class="operator">[</span><span class="identifier">idx</span><span class="operator">]</span><span class="operator">)</span>
+	<span class="operator">{</span>
+		<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">strcmp</span><span class="operator">(</span><span class="identifier">key_func</span><span class="operator">[</span><span class="identifier">idx</span><span class="operator">++</span><span class="operator">]</span><span class="operator">,</span> <span class="identifier">word</span><span class="operator">)</span> <span class="operator">==</span> <span class="numeric_constant">0</span><span class="operator">)</span>
+			<span class="reserved_key2">return</span> <span class="identifier">RES_KEY_FUNC</span><span class="operator">;</span>
+	<span class="operator">}</span>
+
+	<span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span> <span class="comment">// word did not match, return false
+</span><span class="operator">}</span>
+
+<span class="reserved_key1">static</span> <span class="reserved_key1">void</span> <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">state_e</span> <span class="identifier">s</span><span class="operator">,</span> <span class="identifier">EventType</span> <span class="identifier">e</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">prop</span><span class="operator">)</span><span class="operator">{</span>
+    <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">]</span> <span class="operator">=</span> <span class="ascii_char">'\0'</span><span class="operator">;</span>
+    <span class="identifier">ev_val</span>.size <span class="operator">=</span> <span class="identifier">event_index</span><span class="operator">;</span>
+    <span class="identifier">event_index</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span> 
+    <span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">s</span><span class="operator">;</span>
+    <span class="identifier">ev_val</span>.type <span class="operator">=</span> <span class="identifier">e</span><span class="operator">;</span>
+    <span class="identifier">ev_val</span>.property <span class="operator">=</span> <span class="identifier">prop</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">get_parser_event</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span> <span class="identifier">fp</span><span class="operator">)</span><span class="operator">{</span>
+    <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">;</span>
+    <span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">result</span><span class="operator">;</span>
+    <span class="reserved_key2">while</span><span class="operator">(</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">=</span> <span class="identifier">fgetc</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">)</span><span class="operator">)</span> <span class="operator">!=</span> <span class="identifier">EOF</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">current_state</span><span class="operator">)</span><span class="operator">{</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_IDLE</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_idle</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_PREPROCESSOR_DIRECTIVE</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_preprocessor_directive</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_PREPROCESSOR_KEYWORD</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_preprocessor_keyword</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_HEADER_FILE</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_header_file</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_IDENTIFIER</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_identifier</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_RESERVE_KEYWORD</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_reserve_keyword</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_NUMERIC_CONSTANT</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_numeric_constant</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_STRING</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_string</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_SINGLE_LINE_COMMENT</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_single_line_comment</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_MULTI_LINE_COMMENT</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_multi_line_comment</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_ASCII_CHAR</span><span class="operator">:</span>
+                <span class="identifier">result</span> <span class="operator">=</span> <span class="identifier">state_ascii_char</span><span class="operator">(</span><span class="identifier">fp</span><span class="operator">,</span> <span class="identifier">ch</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">result</span><span class="operator">)</span> <span class="reserved_key2">return</span> <span class="identifier">result</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="reserved_key2">default</span><span class="operator">:</span>
+                <span class="identifier">printf</span><span class="operator">(</span><span class="string">"unknown state\n"</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_IDLE</span><span class="operator">;</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="operator">}</span>
+    <span class="operator">}</span>
+    
+    <span class="comment">// EOF reached - handle any pending state
+</span>    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span> <span class="operator">></span> <span class="numeric_constant">0</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">current_state</span><span class="operator">)</span> <span class="operator">{</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_SINGLE_LINE_COMMENT</span><span class="operator">:</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_SINGLE_LINE_COMMENT</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_NUMERIC_CONSTANT</span><span class="operator">:</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_NUMERIC_CONSTANT</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_IDENTIFIER</span><span class="operator">:</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_IDENTIFIER</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_RESERVE_KEYWORD</span><span class="operator">:</span>
+                <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">]</span> <span class="operator">=</span> <span class="ascii_char">'\0'</span><span class="operator">;</span>
+                <span class="reserved_key1">int</span> <span class="identifier">prop</span> <span class="operator">=</span> <span class="identifier">is_reserved_keyword</span><span class="operator">(</span><span class="identifier">ev_val</span>.data<span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prop</span><span class="operator">)</span><span class="operator">{</span>
+                    <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_RESERVE_KEYWORD</span><span class="operator">,</span> <span class="identifier">prop</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="operator">}</span> <span class="reserved_key2">else</span> <span class="operator">{</span>
+                    <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_IDENTIFIER</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="operator">}</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="reserved_key2">case</span> <span class="identifier">STATE_PREPROCESSOR_KEYWORD</span><span class="operator">:</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_PREPROCESSOR_KEYWORD</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="reserved_key2">default</span><span class="operator">:</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="operator">}</span>
+    <span class="operator">}</span>
+    
+    <span class="comment">// No pending data, return EOF event
+</span>    <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_EOF</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+    <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_idle</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+	<span class="reserved_key1">int</span> <span class="identifier">c</span><span class="operator">;</span>
+	
+	<span class="comment">// Check for operators and symbols FIRST
+</span>	<span class="reserved_key2">if</span><span class="operator">(</span><span class="operator">(</span><span class="identifier">is_operator</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span> <span class="operator">||</span> <span class="identifier">is_symbol</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">)</span><span class="operator">)</span> <span class="operator">{</span>
+		<span class="comment">// Special case: < in preprocessor context means header file
+</span>		<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="ascii_char">'<'</span> <span class="operator">&&</span> <span class="identifier">in_preprocessor</span><span class="operator">)</span> <span class="operator">{</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_HEADER_FILE</span><span class="operator">;</span>
+			<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+		<span class="operator">}</span>
+		<span class="comment">// Regular operator/symbol handling
+</span>		<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+			<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+		<span class="operator">}</span>
+		
+		<span class="comment">// Check for multi-character operators
+</span>		<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+		<span class="reserved_key1">int</span> <span class="identifier">next_ch</span> <span class="operator">=</span> <span class="identifier">fgetc</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">)</span><span class="operator">;</span>
+		<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">next_ch</span> <span class="operator">!=</span> <span class="identifier">EOF</span> <span class="operator">&&</span> <span class="identifier">can_be_operator_continuation</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">,</span> <span class="identifier">next_ch</span><span class="operator">)</span><span class="operator">)</span> <span class="operator">{</span>
+			<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">next_ch</span><span class="operator">;</span>
+			<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_OPERATOR</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+		<span class="operator">}</span> <span class="reserved_key2">else</span> <span class="operator">{</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">next_ch</span> <span class="operator">!=</span> <span class="identifier">EOF</span><span class="operator">)</span> <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_OPERATOR</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+		<span class="operator">}</span>
+	<span class="operator">}</span>
+	
+	<span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span>
+	<span class="operator">{</span>
+		<span class="reserved_key2">case</span> <span class="ascii_char">'\''</span> <span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_ASCII_CHAR</span><span class="operator">;</span>
+			<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+
+		<span class="reserved_key2">case</span> <span class="ascii_char">'/'</span> <span class="operator">:</span>
+			<span class="identifier">c</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">=</span> <span class="identifier">fgetc</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">)</span><span class="operator">)</span> <span class="operator">==</span> <span class="ascii_char">'*'</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+					<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">2</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+					<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+					<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+				<span class="operator">}</span>
+				<span class="reserved_key2">else</span> <span class="operator">{</span>
+					<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_MULTI_LINE_COMMENT</span><span class="operator">;</span>
+					<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">c</span><span class="operator">;</span>
+					<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+				<span class="operator">}</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">else</span> <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="ascii_char">'/'</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+					<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">2</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+					<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+					<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+				<span class="operator">}</span>
+				<span class="reserved_key2">else</span> <span class="operator">{</span>
+					<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_SINGLE_LINE_COMMENT</span><span class="operator">;</span>
+					<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">c</span><span class="operator">;</span>
+					<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+				<span class="operator">}</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">else</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+					<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+					<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+					<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+				<span class="operator">}</span>
+				<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">c</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_OPERATOR</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+			
+		<span class="reserved_key2">case</span> <span class="ascii_char">'#'</span> <span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">else</span> <span class="operator">{</span>
+				<span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+				<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_PREPROCESSOR_DIRECTIVE</span><span class="operator">,</span> <span class="identifier">EVENT_PREPROCESSOR_DIRECTIVE</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+			
+		<span class="reserved_key2">case</span> <span class="ascii_char">'\"'</span> <span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">else</span> <span class="operator">{</span>
+				<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_STRING</span><span class="operator">;</span>
+				<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+
+		<span class="reserved_key2">case</span> <span class="ascii_char">'0'</span> ... <span class="ascii_char">'9'</span> <span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">else</span> <span class="operator">{</span>
+				<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_NUMERIC_CONSTANT</span><span class="operator">;</span>
+				<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+
+		<span class="reserved_key2">case</span> <span class="ascii_char">'a'</span> ... <span class="ascii_char">'z'</span> <span class="operator">:</span>
+		<span class="reserved_key2">case</span> <span class="ascii_char">'A'</span> ... <span class="ascii_char">'Z'</span> <span class="operator">:</span>
+		<span class="reserved_key2">case</span> <span class="ascii_char">'_'</span> <span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">else</span> <span class="operator">{</span>
+				<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">in_preprocessor</span><span class="operator">)</span> <span class="operator">{</span>
+					<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_PREPROCESSOR_KEYWORD</span><span class="operator">;</span>
+					<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+				<span class="operator">}</span> <span class="reserved_key2">else</span> <span class="operator">{</span>
+					<span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_RESERVE_KEYWORD</span><span class="operator">;</span>
+					<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+				<span class="operator">}</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+			
+		<span class="reserved_key2">case</span> <span class="ascii_char">'\n'</span><span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">in_preprocessor</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			
+		<span class="reserved_key2">case</span> <span class="ascii_char">' '</span><span class="operator">:</span>
+		<span class="reserved_key2">case</span> <span class="ascii_char">'\t'</span><span class="operator">:</span>
+			<span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">event_index</span><span class="operator">)</span> <span class="operator">{</span>
+				<span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+				<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			<span class="operator">}</span>
+			<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+			<span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+			
+		<span class="reserved_key2">default</span> <span class="operator">:</span>
+			<span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+			<span class="reserved_key2">break</span><span class="operator">;</span>
+	<span class="operator">}</span>
+
+	<span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_preprocessor_directive</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span> <span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="comment">// After #, whitespace or keyword
+</span>    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">' '</span><span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\t'</span><span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'a'</span> ... <span class="ascii_char">'z'</span><span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'A'</span> ... <span class="ascii_char">'Z'</span><span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'_'</span><span class="operator">:</span>
+            <span class="identifier">current_state</span> <span class="operator">=</span> <span class="identifier">STATE_PREPROCESSOR_KEYWORD</span><span class="operator">;</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\n'</span><span class="operator">:</span>
+            <span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_REGULAR_EXP</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span><span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_preprocessor_keyword</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'a'</span> ... <span class="ascii_char">'z'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'A'</span> ... <span class="ascii_char">'Z'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'_'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'<'</span><span class="operator">:</span>
+            <span class="comment">// End preprocessor keyword, start header file
+</span>            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">]</span> <span class="operator">=</span> <span class="ascii_char">'\0'</span><span class="operator">;</span>
+            <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_PREPROCESSOR_KEYWORD</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">]</span> <span class="operator">=</span> <span class="ascii_char">'\0'</span><span class="operator">;</span>
+            <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_PREPROCESSOR_KEYWORD</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_reserve_keyword</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'a'</span> ... <span class="ascii_char">'z'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'A'</span> ... <span class="ascii_char">'Z'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'_'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'0'</span> ... <span class="ascii_char">'9'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">]</span> <span class="operator">=</span> <span class="ascii_char">'\0'</span><span class="operator">;</span>
+            <span class="reserved_key1">int</span> <span class="identifier">prop</span> <span class="operator">=</span> <span class="identifier">is_reserved_keyword</span><span class="operator">(</span><span class="identifier">ev_val</span>.data<span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">prop</span><span class="operator">)</span><span class="operator">{</span>
+                <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_RESERVE_KEYWORD</span><span class="operator">,</span> <span class="identifier">prop</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="operator">}</span><span class="reserved_key2">else</span><span class="operator">{</span>
+                <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_IDENTIFIER</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+            <span class="operator">}</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_identifier</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'a'</span> ... <span class="ascii_char">'z'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'A'</span> ... <span class="ascii_char">'Z'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'_'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'0'</span> ... <span class="ascii_char">'9'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">]</span> <span class="operator">=</span> <span class="ascii_char">'\0'</span><span class="operator">;</span>
+            <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+            
+            <span class="comment">// Check if next non-whitespace character is '(' to detect function call
+</span>            <span class="reserved_key1">int</span> <span class="identifier">saved_pos</span> <span class="operator">=</span> <span class="identifier">ftell</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key1">int</span> <span class="identifier">next_ch</span><span class="operator">;</span>
+            <span class="reserved_key2">while</span><span class="operator">(</span><span class="operator">(</span><span class="identifier">next_ch</span> <span class="operator">=</span> <span class="identifier">fgetc</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">)</span><span class="operator">)</span> <span class="operator">!=</span> <span class="identifier">EOF</span><span class="operator">)</span> <span class="operator">{</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">next_ch</span> <span class="operator">==</span> <span class="ascii_char">' '</span> <span class="operator">||</span> <span class="identifier">next_ch</span> <span class="operator">==</span> <span class="ascii_char">'\t'</span><span class="operator">)</span> <span class="reserved_key2">continue</span><span class="operator">;</span>
+                <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">next_ch</span> <span class="operator">==</span> <span class="ascii_char">'('</span><span class="operator">)</span> <span class="operator">{</span>
+                    <span class="comment">// It's a function call
+</span>                    <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="identifier">saved_pos</span><span class="operator">,</span> <span class="identifier">SEEK_SET</span><span class="operator">)</span><span class="operator">;</span>
+                    <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_FUNCTION_NAME</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+                    <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+                <span class="operator">}</span>
+                <span class="reserved_key2">break</span><span class="operator">;</span>
+            <span class="operator">}</span>
+            <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="identifier">saved_pos</span><span class="operator">,</span> <span class="identifier">SEEK_SET</span><span class="operator">)</span><span class="operator">;</span>
+            
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_IDENTIFIER</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_numeric_constant</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'0'</span> ... <span class="ascii_char">'9'</span> <span class="operator">:</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'.'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">fseek</span><span class="operator">(</span><span class="identifier">fd</span><span class="operator">,</span> <span class="operator">-</span><span class="numeric_constant">1</span><span class="identifier">L</span><span class="operator">,</span> <span class="identifier">SEEK_CUR</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_NUMERIC_CONSTANT</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_string</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\"'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_STRING</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_single_line_comment</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\n'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_SINGLE_LINE_COMMENT</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="identifier">in_preprocessor</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_multi_line_comment</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">prev_char</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+    <span class="comment">// Keep adding everything to the comment buffer until we find */
+</span>    <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+    
+    <span class="reserved_key2">if</span><span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="ascii_char">'/'</span> <span class="operator">&&</span> <span class="identifier">prev_char</span> <span class="operator">==</span> <span class="ascii_char">'*'</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_MULTI_LINE_COMMENT</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+        <span class="identifier">prev_char</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+        <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    
+    <span class="identifier">prev_char</span> <span class="operator">=</span> <span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="ascii_char">'*'</span><span class="operator">)</span> ? <span class="identifier">ch</span> <span class="operator">:</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_ascii_char</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key1">static</span> <span class="reserved_key1">int</span> <span class="identifier">escape</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+
+    <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+
+    <span class="reserved_key2">if</span> <span class="operator">(</span><span class="identifier">escape</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="comment">// Current character is escaped, so do not end literal
+</span>        <span class="identifier">escape</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+        <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+    <span class="operator">}</span>
+
+    <span class="reserved_key2">if</span> <span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="ascii_char">'\\'</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="comment">// Escape next character
+</span>        <span class="identifier">escape</span> <span class="operator">=</span> <span class="numeric_constant">1</span><span class="operator">;</span>
+        <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+    <span class="operator">}</span>
+
+    <span class="reserved_key2">if</span> <span class="operator">(</span><span class="identifier">ch</span> <span class="operator">==</span> <span class="ascii_char">'\''</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="comment">// Properly closed character literal
+</span>        <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_ASCII_CHAR</span><span class="operator">,</span> <span class="numeric_constant">0</span><span class="operator">)</span><span class="operator">;</span>
+        <span class="identifier">escape</span> <span class="operator">=</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+        <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+    <span class="operator">}</span>
+
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span>
+
+<span class="identifier">event</span> <span class="operator">*</span> <span class="identifier">state_header_file</span><span class="operator">(</span><span class="identifier">FILE</span> <span class="operator">*</span><span class="identifier">fd</span><span class="operator">,</span> <span class="reserved_key1">int</span> <span class="identifier">ch</span><span class="operator">)</span>
+<span class="operator">{</span>
+    <span class="reserved_key2">switch</span><span class="operator">(</span><span class="identifier">ch</span><span class="operator">)</span><span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'>'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_HEADER_FILE</span><span class="operator">,</span> <span class="identifier">HEADER_STD</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\"'</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="identifier">set_parser_event</span><span class="operator">(</span><span class="identifier">STATE_IDLE</span><span class="operator">,</span> <span class="identifier">EVENT_HEADER_FILE</span><span class="operator">,</span> <span class="identifier">HEADER_USER</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">return</span> <span class="operator">&</span><span class="identifier">ev_val</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span> <span class="operator">:</span>
+            <span class="identifier">ev_val</span>.data<span class="operator">[</span><span class="identifier">event_index</span><span class="operator">++</span><span class="operator">]</span> <span class="operator">=</span> <span class="identifier">ch</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+    <span class="operator">}</span>
+    <span class="reserved_key2">return</span> <span class="identifier">NULL</span><span class="operator">;</span>
+<span class="operator">}</span></pre>
+</body>
+</html>

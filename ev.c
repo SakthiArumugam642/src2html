@@ -582,15 +582,29 @@ event * state_multi_line_comment(FILE *fd, int ch)
 
 event * state_ascii_char(FILE *fd, int ch)
 {
-    switch(ch){
-        case '\'' :
-            ev_val.data[event_index++] = ch;
-            set_parser_event(STATE_IDLE, EVENT_ASCII_CHAR, 0);
-            return &ev_val;
-        default :
-            ev_val.data[event_index++] = ch;
-            break;
+    static int escape = 0;
+
+    ev_val.data[event_index++] = ch;
+
+    if (escape) {
+        // Current character is escaped, so do not end literal
+        escape = 0;
+        return NULL;
     }
+
+    if (ch == '\\') {
+        // Escape next character
+        escape = 1;
+        return NULL;
+    }
+
+    if (ch == '\'') {
+        // Properly closed character literal
+        set_parser_event(STATE_IDLE, EVENT_ASCII_CHAR, 0);
+        escape = 0;
+        return &ev_val;
+    }
+
     return NULL;
 }
 

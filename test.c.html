@@ -31,6 +31,40 @@ multi line comment keywords
         <span class="reserved_key2">for</span><span class="operator">(</span><span class="identifier">i</span><span class="operator">=</span><span class="numeric_constant">0</span><span class="operator">;</span><span class="identifier">i</span><span class="operator"><</span><span class="numeric_constant">10</span><span class="operator">;</span><span class="identifier">i</span><span class="operator">++</span><span class="operator">)</span><span class="operator">{</span>
             <span class="identifier">j</span> <span class="operator">+=</span> <span class="identifier">i</span><span class="operator">;</span>
         <span class="operator">}</span>
+
+    <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Enter a number (1-7) for the day of the week: "</span><span class="operator">)</span><span class="operator">;</span>
+    <span class="identifier">scanf</span><span class="operator">(</span><span class="string">"%d"</span><span class="operator">,</span> <span class="operator">&</span><span class="identifier">day</span><span class="operator">)</span><span class="operator">;</span>
+
+    <span class="reserved_key2">switch</span> <span class="operator">(</span><span class="identifier">day</span><span class="operator">)</span> <span class="operator">{</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\''</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Monday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'\''</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Tuesday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="ascii_char">'/'</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Wednesday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="numeric_constant">4</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Thursday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="numeric_constant">5</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Friday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="numeric_constant">6</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Saturday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">case</span> <span class="numeric_constant">7</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Sunday\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span>
+        <span class="reserved_key2">default</span><span class="operator">:</span>
+            <span class="identifier">printf</span><span class="operator">(</span><span class="string">"Invalid day number\n"</span><span class="operator">)</span><span class="operator">;</span>
+            <span class="reserved_key2">break</span><span class="operator">;</span> <span class="comment">// Break here for consistency, though control exits the switch anyway
+</span>    <span class="operator">}</span>
+
+    <span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
+<span class="operator">}</span>
+
     <span class="reserved_key2">return</span> <span class="numeric_constant">0</span><span class="operator">;</span>
 <span class="operator">}</span></pre>
 </body>
